@@ -16,6 +16,12 @@
   let history = [];
   let pending = null;
   let trigger = launch;
+  const beaver = createBeaver(panel, input, (message) => {
+    progress.hidden = false;
+    progress.classList.add("error");
+    progress.textContent = message;
+    scrollToEnd();
+  }, () => openChat());
 
   function scrollToEnd() {
     scrollArea.scrollTop = scrollArea.scrollHeight;
@@ -53,6 +59,7 @@
       document.body.classList.add("chat-open");
       launch.setAttribute("aria-expanded", "true");
       panel.show();
+      beaver.open();
     }
     panel.scrollIntoView({ block: "nearest" });
     (product ? get("chat-close") : input).focus({ preventScroll: true });
@@ -76,6 +83,12 @@
     const entry = document.createElement("div");
     entry.className = "chat-entry";
     entry.append(createMessage(data.answer, "assistant"));
+    const model = data.model?.replace(/^qwen3\.5:/i, "Qwen3.5-").replace(/(\d)b$/, "$1B");
+    const source = data.answer_from === "fallback" ? "Резервный ответ"
+      : model && data.answer_from === "model" ? "Ответ ИИ · " + model
+      : model ? "Подбор ИИ · " + model + " · данные каталога"
+      : "Ответ из каталога";
+    entry.append(create("p", "chat-answer-source", source));
 
     const links = document.createElement("ul");
     links.className = "chat-products";
@@ -121,6 +134,7 @@
     if (links.children.length) entry.append(links);
     log.append(entry);
     snapshotLabel(data.snapshot);
+    beaver.answer(data.answer, data.conversation_action === "close", () => panel.close());
   }
 
   async function send(raw, action, replace = false) {
@@ -151,6 +165,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message, action, context: { query, visible, selected: selected?.sku }, history }),
       });
+      if (response.status === 429) throw new Error("Слишком много вопросов подряд. Попробуйте через несколько секунд.");
       const data = await response.json();
       if (pending !== request) return;
       if (response.status === 400 || response.status === 413) {
@@ -182,7 +197,7 @@
   }
 
   launch.addEventListener("click", () => openChat());
-  get("chat-close").addEventListener("click", () => panel.close());
+  get("chat-close").addEventListener("click", () => beaver.close(() => panel.close()));
   get("chat-clear-product").addEventListener("click", () => {
     setProduct(null);
     input.focus({ preventScroll: true });

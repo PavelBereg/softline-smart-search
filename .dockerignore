@@ -1,0 +1,7 @@
+**
+!requirements.txt
+!smart_search/
+!smart_search/**
+smart_search/**/__pycache__/
+!deploy/
+!deploy/Dockerfile

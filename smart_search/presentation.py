@@ -25,6 +25,12 @@ SOFTWARE_FIELDS = {
     "тип клиента": "Для",
     "язык интерфейса": "Язык",
 }
+SERVER_DETAILS = (
+    (re.compile(r"^(?:процессор\b|CPU\b|Intel Xeon\b|AMD EPYC\b)", re.I), "Процессор"),
+    (re.compile(r"^(?:\d+\s*[×xх]\s*)?(?:LAN|Ethernet)\b.*(?:Гбит/с|GbE|Gbps)", re.I), "Сетевой интерфейс"),
+    (re.compile(r"^(?:количество|число)\s+(?:сетевых|LAN)[-\s]+портов\b", re.I), ""),
+    (re.compile(r"^(?:блок питания|мощность блока питания|PSU)\b", re.I), ""),
+)
 
 
 def product_presentation(title, kind, category, rack_height, description):
@@ -54,3 +60,22 @@ def product_presentation(title, kind, category, rack_height, description):
 
 def display_name(product):
     return product.get("display_title") or product["title"]
+
+
+def detail_facts(product):
+    facts = list(product.get("highlights", []))
+    description = product.get("description", "")[:600]
+    parts = (part.strip() for part in re.split(r"[•;\n]|,\s+", description))
+    for part in parts:
+        if not part:
+            continue
+        if product.get("kind") != "server":
+            facts.append(part)
+            continue
+        for pattern, label in SERVER_DETAILS:
+            if pattern.match(part):
+                if label and not part.startswith(label):
+                    part = f"{label}: {part}"
+                facts.append(part)
+                break
+    return list(dict.fromkeys(facts))

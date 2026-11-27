@@ -1,6 +1,7 @@
 """Локальный API, витрина и встраиваемый режим поиска."""
 
 import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
@@ -18,8 +19,14 @@ ASSETS = {
     "/assets/catalog.css": ("catalog.css", "text/css; charset=utf-8"),
     "/assets/chat.css": ("chat.css", "text/css; charset=utf-8"),
     "/assets/chat.js": ("chat.js", "text/javascript; charset=utf-8"),
+    "/assets/beaver.js": ("beaver.js", "text/javascript; charset=utf-8"),
+    "/assets/beaver/face.png": ("beaver/face.png", "image/png"),
     "/assets/servers.webp": ("servers.webp", "image/webp"),
     "/embed.js": ("embed.js", "text/javascript; charset=utf-8"),
+}
+VIDEO_ASSETS = {
+    f"/assets/beaver/{state}.mp4": WEB / "beaver" / f"{state}.mp4"
+    for state in ("greeting", "idle", "talking", "goodbye")
 }
 PAGE_POLICY = (
     "default-src 'self'; img-src 'self' https://img.softline.com; "
@@ -27,7 +34,7 @@ PAGE_POLICY = (
 )
 
 
-def serve(database, mode, port):
+def serve(database, mode, port, *, host="127.0.0.1"):
     engine = SearchEngine(database, mode=mode, threaded=True)
     catalog_lock = Lock()
     assistant = CatalogAssistant(engine, catalog_lock)
@@ -48,6 +55,8 @@ def serve(database, mode, port):
             elif route.path in ASSETS:
                 file, content_type = ASSETS[route.path]
                 self.write_response(200, content_type, (WEB / file).read_bytes())
+            elif route.path in VIDEO_ASSETS:
+                self.write_video(VIDEO_ASSETS[route.path])
             elif route.path == "/health":
                 self.write_json(200, {"mode": engine.mode, "snapshot": engine.snapshot})
             elif route.path in {"/search", "/suggest", "/offers", "/product"}:
@@ -109,12 +118,34 @@ def serve(database, mode, port):
             data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.write_response(status, "application/json; charset=utf-8", data)
 
-        def write_response(self, status, content_type, data, policy=None):
+        def write_video(self, path):
+            requested = self.headers.get("Range")
+            headers = {"Accept-Ranges": "bytes", "Cache-Control": "public, max-age=3600"}
+            with path.open("rb") as video:
+                size = path.stat().st_size
+                if requested is None:
+                    self.write_response(200, "video/mp4", video.read(), headers=headers)
+                    return
+                match = re.fullmatch(r"bytes=([0-9]{0,18})-([0-9]{0,18})", requested)
+                if match and (match[1] or match[2]):
+                    start = int(match[1]) if match[1] else max(0, size - int(match[2]))
+                    end = min(int(match[2]), size - 1) if match[1] and match[2] else size - 1
+                    if start <= end:
+                        video.seek(start)
+                        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+                        self.write_response(206, "video/mp4", video.read(end - start + 1), headers=headers)
+                        return
+                headers["Content-Range"] = f"bytes */{size}"
+                self.write_response(416, "video/mp4", b"", headers=headers)
+
+        def write_response(self, status, content_type, data, policy=None, *, headers=None):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-store")
+            extra_headers = {"Cache-Control": "no-store", **(headers or {})}
+            for name, value in extra_headers.items():
+                self.send_header(name, value)
             if policy:
                 self.send_header("Content-Security-Policy", policy)
             self.end_headers()
@@ -125,9 +156,9 @@ def serve(database, mode, port):
                 pass
 
     try:
-        with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        with ThreadingHTTPServer((host, port), Handler) as server:
             server.daemon_threads = False
-            print(f"http://127.0.0.1:{server.server_port} · {mode}", flush=True)
+            print(f"http://{host}:{server.server_port} · {mode}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         pass

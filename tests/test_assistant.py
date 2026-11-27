@@ -1,5 +1,6 @@
 import json
 from threading import Lock
+from time import monotonic
 from unittest import TestCase
 from unittest.mock import Mock
 
@@ -70,4 +71,44 @@ class CatalogAssistantTests(TestCase):
 
         self.assertEqual(result["products"], [])
         self.assertEqual(result["tools"], [])
+        self.engine.products_for_skus.assert_not_called()
+
+    def test_details_select_only_supported_requested_facts(self):
+        item = self.engine.products_for_skus.return_value["467607"]
+        item.update(kind="server", description="Rackmount, Aspeed AST2500, LAN 10 Гбит/с, SSD 480GB",
+                    highlights=["Высота 2U", "SSD на 480 ГБ"])
+        self.agent.ollama.return_value = {"content": '{"facts":[2,2,99],"complete":true}'}
+
+        result = self.agent.product_answer(self.agent.model, "Какой объём SSD?", item, monotonic() + 5)
+
+        self.assertEqual(result, "DEPO Storm\n• SSD на 480 ГБ")
+        candidates = json.loads(self.agent.ollama.call_args.args[1][-1]["content"])["facts"]
+        self.assertNotIn("Aspeed AST2500", candidates.values())
+
+    def test_details_can_state_that_catalog_does_not_answer_question(self):
+        self.agent.ollama.return_value = {"content": '{"facts":[],"complete":false}'}
+        item = self.engine.products_for_skus.return_value["467607"]
+
+        result = self.agent.product_answer(self.agent.model, "Сколько сетевых портов?", item, monotonic() + 5)
+
+        self.assertIn("В карточке нет ответа", result)
+        self.assertNotIn("Высота", result)
+
+    def test_farewell_closes_chat_without_catalog(self):
+        self.set_route("farewell", "До свидания!")
+
+        result = self.agent.reply({"message": "Спасибо, до свидания!", "context": self.context})
+
+        self.assertEqual(result["conversation_action"], "close")
+        self.assertEqual(result["products"], [])
+        self.engine.products_for_skus.assert_not_called()
+
+    def test_ambiguous_reference_does_not_pick_a_random_product(self):
+        self.set_route("catalog")
+
+        result = self.agent.reply({"message": "Какой объём SSD у этого сервера?",
+                                   "context": {"visible": self.context["visible"]}})
+
+        self.assertIn("напишите его модель", result["answer"])
+        self.assertEqual(result["products"], [])
         self.engine.products_for_skus.assert_not_called()

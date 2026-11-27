@@ -24,6 +24,7 @@ def main():
     search.add_argument("--mode", choices=["bm25", "hybrid", "rerank"], default="hybrid")
     server = commands.add_parser("serve", help="Запустить витрину, виджет и JSON API")
     server.add_argument("--mode", choices=["bm25", "hybrid", "rerank"], default="hybrid")
+    server.add_argument("--host", default="127.0.0.1")
     server.add_argument("--port", type=int, default=8765)
     args = cli.parse_args()
     database = args.db.resolve()
@@ -41,7 +42,7 @@ def main():
         elif args.command == "cluster":
             print(f"Тематических кластеров: {build_topics(database)}")
         elif args.command == "serve":
-            serve(database, args.mode, args.port)
+            serve(database, args.mode, args.port, host=args.host)
         else:
             engine = SearchEngine(database, mode=args.mode)
             try:
