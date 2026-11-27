@@ -4,7 +4,8 @@ from time import monotonic
 from unittest import TestCase
 from unittest.mock import Mock
 
-from smart_search.assistant import CatalogAssistant
+from smart_search.assistant import CatalogAssistant, catalog_search_text
+from smart_search.query import interpret
 
 
 class CatalogAssistantTests(TestCase):
@@ -110,5 +111,69 @@ class CatalogAssistantTests(TestCase):
                                    "context": {"visible": self.context["visible"]}})
 
         self.assertIn("напишите его модель", result["answer"])
+        self.assertEqual(result["products"], [])
+        self.engine.products_for_skus.assert_not_called()
+
+    def test_open_conversation_receives_both_sides_and_can_answer_with_numbers(self):
+        self.set_route("conversation", "Получится 51.")
+
+        result = self.agent.reply({"message": "Теперь умножь результат на три", "history": [
+            {"question": "Сколько будет 10 плюс 7?", "answer": "Получится 17."},
+        ]})
+
+        self.assertEqual(result["answer"], "Получится 51.")
+        messages = self.agent.ollama.call_args.args[1]
+        self.assertEqual(json.loads(messages[-1]["content"])["dialogue"], [
+            {"user": "Сколько будет 10 плюс 7?", "assistant": "Получится 17."},
+        ])
+
+    def test_guidance_recommends_only_a_matching_product_with_catalog_facts(self):
+        item = self.engine.products_for_skus.return_value["467607"]
+        options = [dict(item, role="alternative", sku="438239"), dict(item, role="direct")]
+        self.agent.ollama.return_value = {"content": '{"choice":1,"facts":[1,99],"follow_up":""}'}
+
+        answer, sku = self.agent.guide_choice(self.agent.model, "Подбери 2U", [], options, monotonic() + 5)
+
+        self.assertEqual(sku, "467607")
+        self.assertIn("Высота 2U", answer)
+        self.assertIn("DEPO Storm", answer)
+
+    def test_followup_uses_recommended_sku_instead_of_the_first_visible_product(self):
+        self.agent.ollama.side_effect = [
+            {"content": '{"route":"recommended_details","answer":""}'},
+            {"content": '{"facts":[1],"complete":true}'},
+        ]
+        self.engine.products_for_skus.return_value["482071"]["highlights"] = ["128 ГБ оперативной памяти"]
+
+        result = self.agent.reply({"message": "А сколько памяти у рекомендованного?", "context": self.context,
+                                   "history": [{"skus": self.context["visible"], "recommended_sku": "482071"}]})
+
+        self.assertEqual([item["sku"] for item in result["products"]], ["482071"])
+        self.assertIn("128 ГБ", result["answer"])
+        self.engine.products_for_skus.assert_called_once_with(["482071"])
+
+    def test_installation_in_a_rack_keeps_only_the_server_category(self):
+        result = interpret("сервер в стойку 2U до 2 млн рублей", lambda word: True, {})
+
+        self.assertEqual((result.kind, result.rack_height, result.max_price), ("server", 2, 200_000_000))
+        self.assertEqual(result.focus, ())
+        parts = interpret("стойка для сервера", lambda word: True, {})
+        self.assertEqual(parts.kind, "server_part")
+
+    def test_price_preference_does_not_become_a_search_keyword(self):
+        query = catalog_search_text("сервер в стойку, бюджет подешевле 2u до 2 млн рублей")
+
+        result = interpret(query, lambda word: True, {})
+        self.assertEqual((result.kind, result.rack_height, result.max_price), ("server", 2, 200_000_000))
+        self.assertEqual(result.focus, ())
+
+    def test_new_search_with_no_recommendation_clears_the_previous_choice(self):
+        self.set_route("recommended_details")
+
+        result = self.agent.reply({"message": "Сколько памяти у рекомендованной модели?", "history": [
+            {"query": "сервер до 2 млн", "skus": ["482071"], "recommended_sku": "482071"},
+            {"query": "сервер до 1 млн", "skus": ["482071"]},
+        ]})
+
         self.assertEqual(result["products"], [])
         self.engine.products_for_skus.assert_not_called()

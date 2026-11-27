@@ -1,42 +1,112 @@
 function createBeaver(panel, input, announce, activate) {
   const get = (id) => document.getElementById(id);
-  const video = get("beaver-video");
   const stage = get("beaver-stage");
   const toggle = get("beaver-toggle");
-  const theme = get("beaver-theme");
   const voice = get("beaver-voice");
   const mic = get("beaver-mic");
   const invitation = get("beaver-invitation");
+  const compactLayout = window.matchMedia("(max-width: 799px)");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const synth = window.speechSynthesis;
+  const clips = new Map();
+  let visibleClip;
+  let pendingClip;
   let playback = 0;
   let timer;
   let speech;
   let closing = false;
   let opened = false;
 
-  function play(state, loop = false, done = null) {
-    const sequence = ++playback;
+  function placeAvatar() {
+    const target = get(compactLayout.matches ? "chat-welcome" : "chat-grid");
+    if (stage.parentElement === target) return;
+    const playing = [visibleClip, pendingClip].filter((clip) => clip && !clip.paused);
+    target.prepend(stage);
+    for (const clip of playing) clip.play().catch(() => {});
+  }
+  compactLayout.addEventListener("change", placeAvatar);
+  placeAvatar();
+
+  function getClip(state) {
+    if (clips.has(state)) return clips.get(state);
+    const clip = document.createElement("video");
+    clip.preload = "auto";
+    clip.muted = true;
+    clip.playsInline = true;
+    clip.src = `/assets/beaver/${state}.mp4?v=2`;
+    stage.append(clip);
+    clips.set(state, clip);
+    return clip;
+  }
+
+  function pauseClips() {
+    ++playback;
     clearTimeout(timer);
+    pendingClip?.pause();
+    pendingClip = null;
+    visibleClip?.pause();
+  }
+
+  function showPoster() {
+    pauseClips();
+    visibleClip?.classList.remove("is-current");
+    visibleClip = null;
+  }
+
+  function disableAnimation() {
+    showPoster();
+    if (closing) panel.close();
+  }
+
+  function play(state, loop = false, done = null) {
     if (stage.hidden || reducedMotion.matches) {
-      video.pause();
+      showPoster();
       done?.();
       return;
     }
+    const sequence = ++playback;
+    clearTimeout(timer);
+    const next = getClip(state);
+    if (pendingClip && pendingClip !== next) pendingClip.pause();
+    pendingClip = next === visibleClip ? null : next;
+
     const finish = () => {
       if (playback !== sequence) return;
-      playback++;
+      ++playback;
       clearTimeout(timer);
+      if (pendingClip === next) {
+        next.pause();
+        pendingClip = null;
+      }
       done?.();
     };
-    video.loop = loop;
-    video.onended = loop ? null : finish;
-    video.onerror = finish;
-    const src = `/assets/beaver/${state}.mp4`;
-    if (video.getAttribute("src") !== src) video.src = src;
-    else if (!loop) video.currentTime = 0;
-    if (done) timer = setTimeout(finish, 10000);
-    video.play().catch(finish);
+    next.loop = loop;
+    next.onended = loop ? null : finish;
+    next.onerror = finish;
+    if ((next !== visibleClip || next.paused) && next.currentTime > 0) next.currentTime = 0;
+
+    timer = setTimeout(finish, 3000);
+    next.play().then(() => {
+      if (playback !== sequence) return;
+      pendingClip = null;
+      // Не убираем текущий кадр до начала воспроизведения следующего ролика.
+      if (visibleClip && visibleClip !== next) {
+        visibleClip.classList.remove("is-current");
+        visibleClip.pause();
+      }
+      next.classList.add("is-current");
+      visibleClip = next;
+      clearTimeout(timer);
+      if (done) {
+        const duration = Number.isFinite(next.duration) ? next.duration : 8;
+        timer = setTimeout(finish, 1000 * (duration - next.currentTime + 1));
+      }
+      if (state === "greeting" || state === "idle") {
+        getClip("idle");
+        getClip("talking");
+        getClip("goodbye");
+      }
+    }, finish);
   }
 
   function idle() {
@@ -88,6 +158,7 @@ function createBeaver(panel, input, announce, activate) {
   function answer(text, farewell, finish) {
     if (!panel.open || closing) return;
     if (farewell) {
+      closing = true;
       say(text, () => {});
       play("goodbye", false, finish);
       return;
@@ -100,7 +171,15 @@ function createBeaver(panel, input, announce, activate) {
     stage.hidden = !stage.hidden;
     panel.classList.toggle("chat-without-avatar", stage.hidden);
     toggle.setAttribute("aria-pressed", String(!stage.hidden));
-    if (stage.hidden) video.pause();
+    if (stage.hidden) disableAnimation();
+    else {
+      idle();
+      if (compactLayout.matches) stage.scrollIntoView({ block: "nearest" });
+    }
+  });
+
+  reducedMotion.addEventListener("change", () => {
+    if (reducedMotion.matches) disableAnimation();
     else idle();
   });
 
@@ -115,17 +194,6 @@ function createBeaver(panel, input, announce, activate) {
       }
     });
   }
-
-  function applyTheme(dark) {
-    panel.classList.toggle("chat-dark", dark);
-    theme.setAttribute("aria-pressed", String(dark));
-  }
-  try { applyTheme(localStorage.getItem("softline-chat-theme") === "dark"); } catch { /* Storage is optional in embeds. */ }
-  theme.addEventListener("click", () => {
-    const dark = !panel.classList.contains("chat-dark");
-    applyTheme(dark);
-    try { localStorage.setItem("softline-chat-theme", dark ? "dark" : "light"); } catch { /* Keep the theme for this tab. */ }
-  });
 
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognition;
@@ -162,9 +230,7 @@ function createBeaver(panel, input, announce, activate) {
     setTimeout(() => { if (!opened) invitation.hidden = false; }, 3000);
   }
   panel.addEventListener("close", () => {
-    ++playback;
-    clearTimeout(timer);
-    video.pause();
+    showPoster();
     stopVoice();
     recognition?.abort();
   });

@@ -74,14 +74,14 @@ h1, h2, h3, p { margin-top: 0; }
 .product-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .product { min-width: 0; display: flex; flex-direction: column; padding: 12px; border: 1px solid #e5e3ed; border-radius: 16px; background: #fff; }
 .product:hover { border-color: #cdbdea; box-shadow: 0 8px 22px #38256b0b; }
-.product-media { position: relative; display: grid; place-items: center; min-height: 118px; aspect-ratio: 2 / 1; border-radius: 10px; background: #f5f4f8; }
+.product-media { position: relative; display: grid; place-items: center; min-height: 118px; aspect-ratio: 2 / 1; border-radius: 10px; background: #f5f4f8; text-decoration: none; }
 .product-media img { display: block; width: 88%; height: 83%; max-height: 128px; object-fit: contain; mix-blend-mode: multiply; }
 .product-placeholder { font-size: .9375rem; color: #6d5b87; font-weight: 700; text-align: center; padding: 12px; }
 .product-tag { position: absolute; left: 8px; top: 8px; display: inline-block; border-radius: 5px; padding: 4px 7px; background: #e8defa; color: #523189; font-weight: 680; font-size: .75rem; }
 .product-tag.browse { background: #ecebf0; color: #565369; }
 .product-body { display: flex; flex: 1; flex-direction: column; gap: 7px; padding: 12px 3px 3px; }
 .product-vendor { color: #635870; font-weight: 650; font-size: .8125rem; margin: 0; }
-.product h3 { margin: 0; color: #242035; font-size: 1rem; line-height: 1.28; overflow-wrap: anywhere; }
+.product-name { margin: 0; color: #242035; font-size: 1rem; line-height: 1.28; overflow-wrap: anywhere; }
 .product-note { margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.35; overflow-wrap: anywhere; }
 .product-footer { margin-top: auto; padding-top: 5px; }
 .price { margin: 0 0 7px; display: flex; align-items: baseline; gap: 6px 8px; flex-wrap: wrap; font-weight: 790; font-size: 1.125rem; letter-spacing: -.025em; }
@@ -142,7 +142,7 @@ dialog textarea { width: 100%; resize: vertical; border: 1px solid var(--line); 
   .primary-button { padding-inline: 13px; }
   .integration-button { font-size: .8125rem; }
   .brand { gap: 7px; }
-  .product h3 { font-size: .9375rem; }
+  .product-name { font-size: .9375rem; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -80,42 +80,23 @@
   });
   document.addEventListener("catalog:hide-suggestions", hideSuggestions);
 
-  function externalLink(url, label, className) {
-    const link = create("a", className, label);
-    link.href = url;
-    link.target = "_blank";
-    link.rel = "noopener";
-    return link;
+  function askAbout(product) {
+    dialog.close();
+    document.dispatchEvent(new CustomEvent("catalog-chat:open", {
+      detail: { product, trigger: $("chat-open") },
+    }));
   }
 
-  function graph(data) {
+  function recommendations(relations) {
     const section = create("section", "related");
     section.append(create("h3", "", "Связанные решения"));
-    if (!data.relations.length) {
-      section.append(create("p", "", "В этом снимке похожих решений не найдено."));
+    if (!relations.length) {
+      section.append(create("p", "", "Пока нет связанных товаров."));
       return section;
     }
-    const branches = create("ul", "graph-branches");
-    for (const edge of data.relations) {
-      const branch = create("li", "graph-branch");
-      branch.dataset.type = edge.type;
-      branch.append(create("span", "edge-label", edge.label));
-      const name = create("button", "graph-product", productName(edge.product));
-      name.type = "button";
-      name.addEventListener("click", () => showProduct(edge.product.sku));
-      branch.append(name);
-      if (edge.product.price != null) {
-        branch.append(create("strong", "graph-price", formatPrice(edge.product.price, edge.product.currency)));
-      }
-      branch.append(create("p", "", edge.condition));
-      const source = verifiedUrl(edge.source, "astra.ru");
-      if (source) branch.append(externalLink(source, "Источник вендора", "product-link"));
-      branches.append(branch);
-    }
-    section.append(create("div", "graph-root", productName(data.product)), branches);
-    if (data.relations.some((edge) => edge.type === "vendor_scope")) {
-      section.append(create("p", "graph-footnote", "Перед покупкой сверьте версии лицензий с документом производителя."));
-    }
+    const products = create("div", "product-grid related-products");
+    products.append(...relations.map((relation) => productCard(relation.product, { relation, onAsk: askAbout })));
+    section.append(products);
     return section;
   }
 
@@ -168,16 +149,11 @@
     if (url) actions.append(externalLink(url, "В магазин", "primary-button"));
     const ask = create("button", "integration-button", "Спросить ИИ");
     ask.type = "button";
-    ask.addEventListener("click", () => {
-      dialog.close();
-      document.dispatchEvent(new CustomEvent("catalog-chat:open", {
-        detail: { product, trigger: $("chat-open") },
-      }));
-    });
+    ask.addEventListener("click", () => askAbout(product));
     actions.append(ask);
     facts.append(actions);
     summary.append(pictureBox, facts);
-    content.replaceChildren(summary, graph(data));
+    content.replaceChildren(summary, recommendations(data.relations));
   }
 
   async function showProduct(sku, source) {

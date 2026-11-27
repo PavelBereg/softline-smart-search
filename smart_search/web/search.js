@@ -20,6 +20,7 @@ let paging = false;
 let feedGeneration = 0;
 let displayedTotal = 0;
 let displayedDirect = 0;
+let hasAlternatives = false;
 const more = $("catalog-more");
 const loadMore = $("load-more");
 const moreStatus = $("more-status");
@@ -84,10 +85,40 @@ function productName(product) {
   return product.display_title || product.title;
 }
 
-function productCard(product, searchId, position) {
+function externalLink(url, label, className) {
+  const link = create("a", className, label);
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener";
+  return link;
+}
+
+function productCard(product, { searchId, position, relation, onAsk } = {}) {
   const card = create("article", "product");
   card.dataset.role = product.role;
-  const media = create("div", "product-media");
+  const name = productName(product);
+  const productPage = new URL(location.href);
+  productPage.searchParams.set("product", product.sku);
+
+  function openDetails(trigger) {
+    if (searchId) publish("product-click", { searchId, sku: product.sku, role: product.role, position });
+    document.dispatchEvent(new CustomEvent("catalog-detail", { detail: { sku: product.sku, trigger } }));
+  }
+
+  function detailLink(className, text) {
+    const link = create("a", className, text);
+    link.href = productPage.href;
+    link.setAttribute("aria-label", "Подробнее о товаре " + name);
+    link.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openDetails(link);
+    });
+    return link;
+  }
+
+  const media = detailLink("product-media");
+  media.tabIndex = -1;
   const fallback = create("span", "product-placeholder", product.vendor || "Товар каталога");
   const imageUrl = verifiedUrl(product.image_url, "img.softline.com");
   media.append(fallback);
@@ -104,30 +135,33 @@ function productCard(product, searchId, position) {
     image.src = imageUrl;
     media.append(image);
   }
+  const source = verifiedUrl(relation?.source, "astra.ru");
   const tag = { alternative: "Альтернатива", browse: "Из каталога" }[product.role];
-  if (tag) media.append(create("span", "product-tag " + product.role, tag));
+  if (!relation && tag) media.append(create("span", "product-tag " + product.role, tag));
   if (product.discount_percent != null) {
     media.append(create("span", "product-discount", product.discount_percent > 0
       ? "−" + product.discount_percent + "%" : "Цена снижена"));
   }
 
   const body = create("div", "product-body");
-  const name = productName(product);
   const category = product.display_category || product.vendor;
-  const heading = create("h3");
+  const heading = create(relation ? "h4" : "h3", "product-name");
   const detail = create("button", "product-title-button", name);
   detail.type = "button";
-  function openDetails(trigger) {
-    publish("product-click", { searchId, sku: product.sku, role: product.role, position });
-    document.dispatchEvent(new CustomEvent("catalog-detail", {
-      detail: { sku: product.sku, trigger },
-    }));
-  }
   detail.addEventListener("click", () => openDetails(detail));
   heading.append(detail);
   body.append(create("p", "product-vendor", category), heading);
-  if (product.highlights?.length) body.append(create("p", "product-note", product.highlights.slice(0, 2).join(" · ")));
+  if (!relation && product.highlights?.length) {
+    body.append(create("p", "product-note", product.highlights.slice(0, 2).join(" · ")));
+  }
   if (product.note) body.append(create("p", "product-note", product.note));
+  if (source) {
+    const evidence = create("div", "product-evidence");
+    evidence.append(create("span", "product-compatibility", relation.label),
+      create("p", "product-note", relation.condition),
+      externalLink(source, "Источник вендора", "product-link"));
+    body.append(evidence);
+  }
 
   const footer = create("div", "product-footer");
   const priceText = product.price == null ? "Цена не указана" : formatPrice(product.price, product.currency);
@@ -140,24 +174,17 @@ function productCard(product, searchId, position) {
       + " · " + comparison.competitor));
   }
 
-  const productPage = new URL(location.href);
-  productPage.searchParams.set("product", product.sku);
-  const link = create("a", "product-link", "Подробнее");
-  link.href = productPage.href;
-  link.setAttribute("aria-label", "Подробнее о товаре " + name);
-  link.addEventListener("click", (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openDetails(link);
-  });
-  footer.append(link);
+  const actions = create("div", "product-actions");
+  actions.append(detailLink("product-link", "Подробнее"));
   const ask = create("button", "product-ask", "Спросить ИИ");
   ask.type = "button";
   ask.setAttribute("aria-label", "Спросить ИИ о товаре " + name);
   ask.addEventListener("click", () => {
-    document.dispatchEvent(new CustomEvent("catalog-chat:open", { detail: { product, trigger: ask } }));
+    if (onAsk) onAsk(product);
+    else document.dispatchEvent(new CustomEvent("catalog-chat:open", { detail: { product, trigger: ask } }));
   });
-  footer.append(ask);
+  actions.append(ask);
+  footer.append(actions);
   body.append(footer);
   card.append(media, body);
   return card;
@@ -169,7 +196,9 @@ function updateResultCount() {
       ? "Показано товаров со сниженной ценой: " + displayedTotal
       : "Пока нет предложений со сниженной ценой.";
   } else if (displayedDirect === 0) {
-    statusLine.textContent = "Прямых совпадений нет. Уточните запрос или посмотрите товары из каталога.";
+    statusLine.textContent = hasAlternatives
+      ? "Показываем близкие варианты. Уточните модель или задачу, чтобы сузить выбор."
+      : "Показываем товары из разных разделов. Для подбора укажите название, артикул или задачу.";
   } else if (displayedDirect < displayedTotal) {
     statusLine.textContent = "Прямых совпадений " + displayedDirect + " · Показано карточек " + displayedTotal;
   } else {
@@ -180,9 +209,10 @@ function updateResultCount() {
 function display(data) {
   const products = data.results;
   displayedDirect = products.filter((product) => product.role === "direct").length;
+  hasAlternatives = products.some((product) => product.role === "alternative");
   displayedTotal = products.length;
   currentSearchId = crypto.randomUUID?.() || Date.now() + "-" + Math.random().toString(36).slice(2);
-  grid.replaceChildren(...products.map((item, index) => productCard(item, currentSearchId, index + 1)));
+  grid.replaceChildren(...products.map((item, index) => productCard(item, { searchId: currentSearchId, position: index + 1 })));
   cursor = data.next_offset ?? null;
   more.hidden = cursor === null;
   updateResultCount();
@@ -284,9 +314,10 @@ async function fetchMore() {
     if (!response.ok) throw new Error("feed");
     const data = await response.json();
     if (generation !== feedGeneration) return;
-    grid.append(...data.results.map((item, index) => productCard(item, currentSearchId, offset + index + 1)));
+    grid.append(...data.results.map((item, index) => productCard(item, { searchId: currentSearchId, position: offset + index + 1 })));
     displayedTotal += data.results.length;
     displayedDirect += data.results.filter((item) => item.role === "direct").length;
+    hasAlternatives ||= data.results.some((item) => item.role === "alternative");
     updateResultCount();
     publish("impression", {
       searchId: currentSearchId,

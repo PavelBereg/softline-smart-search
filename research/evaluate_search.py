@@ -41,6 +41,8 @@ def evaluate(mode, cases):
             "сервре": ("server", "server", "server", "server"),
             "cthdth": ("server", "server", "server", "server"),
             "антивирь": ("antivirus",),
+            "удалёнка": ("remote_access",) * 4,
+            "созвон": ("online_meetings",) * 4,
             "ОС для сервера": ("server_os",),
             "серверное ПО": ("server_software",) * 4,
             "блок питания для сервера Dell": ("server_power",),
@@ -53,6 +55,14 @@ def evaluate(mode, cases):
             assert found[:len(kinds)] == kinds and (bool(found) == bool(kinds)), (query, found)
             if kinds:
                 assert set(found) == set(kinds), (query, found)
+        for query in ("ноут", "нтоубук", "ноутбук для монтажа видео"):
+            items = engine.search(query)["results"]
+            assert len({item["key"] for item in items}) == 4
+            assert all(item["category"].endswith("Ноутбуки") for item in items), query
+        unknown = engine.search("выдуманноеназваниетест")["results"]
+        assert all(item["role"] == "browse" for item in unknown)
+        suggestions = engine.suggestions("vjybr")  # «моник» в английской раскладке.
+        assert len(suggestions) == 4 and all(item["category"].endswith("Мониторы") for item in suggestions)
         first, *rest = engine.search("450-AKML")["results"]
         assert first["role"] == "direct" and first["sku"] == "441401"
         assert all(item["role"] != "direct" for item in rest)

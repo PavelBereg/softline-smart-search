@@ -21,6 +21,7 @@ ASSETS = {
     "/assets/chat.js": ("chat.js", "text/javascript; charset=utf-8"),
     "/assets/beaver.js": ("beaver.js", "text/javascript; charset=utf-8"),
     "/assets/beaver/face.png": ("beaver/face.png", "image/png"),
+    "/assets/beaver/portrait.webp": ("beaver/portrait.webp", "image/webp"),
     "/assets/servers.webp": ("servers.webp", "image/webp"),
     "/embed.js": ("embed.js", "text/javascript; charset=utf-8"),
 }

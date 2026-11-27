@@ -101,13 +101,15 @@
       link.target = "_blank";
       link.rel = "noopener";
       link.textContent = productName(product);
-      const tag = { alternative: "Альтернатива", browse: "Из каталога" }[product.role];
+      const tag = product.sku === data.recommended_sku ? "Рекомендация"
+        : { alternative: "Альтернатива", browse: "Из каталога" }[product.role];
       const metadata = [tag, product.price == null ? null : formatPrice(product.price, product.currency)].filter(Boolean);
       if (metadata.length) {
         const label = document.createElement("small");
         label.textContent = metadata.join(" · ");
         link.append(label);
       }
+      if (product.note) link.append(create("small", "", product.note));
       item.append(link);
       const evidence = verifiedUrl(product.relation?.source, "astra.ru");
       if (evidence) {
@@ -173,8 +175,11 @@
       }
       if (!response.ok) throw new Error("Не удалось получить ответ. Попробуйте ещё раз.");
       history = [...history, {
-        question: message, skus: data.products.map(({ sku }) => sku), query: data.query,
-      }].slice(-4);
+        question: message, answer: data.answer.length > 300
+          ? data.answer.slice(0, 130) + " … " + data.answer.slice(-167) : data.answer,
+        skus: data.products.map(({ sku }) => sku), query: data.query,
+        recommended_sku: data.recommended_sku,
+      }].slice(-6);
       appendAnswer(data);
       progress.hidden = true;
     } catch (error) {

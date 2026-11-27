@@ -15,6 +15,19 @@ from .query import ALIASES, compact, interpret, normalize
 CANDIDATE_LIMIT = 50
 RESULT_LIMIT = 4
 RERANK_LIMIT = 20
+SIMILARITY_FALLBACK = 0.87
+PRIMARY_CATEGORIES = {
+    "ноутбук": "Ноутбуки",
+    "монитор": "Мониторы",
+    "видеокарта": "Видеокарты",
+    "ибп": "ИБП (Источники бесперебойного питания)",
+}
+PRIMARY_PRODUCTS = {"клавиатура", "мышь"} | PRIMARY_CATEGORIES.keys()
+CATEGORY_MATCH = "(cards.category = ? OR cards.category LIKE ?)"
+KIND_GROUPS = {
+    "server_part": ("server_part", "server_power"),
+    "hardware": ("hardware", "server", "server_part", "server_power"),
+}
 
 
 def matches_terms(words, terms):
@@ -27,6 +40,15 @@ def matches_terms(words, terms):
 def fts_expression(terms):
     return " OR ".join('"' + term + '"' + ("*" if len(term) > 4 and term.isalpha() else "")
                        for term in dict.fromkeys(terms))
+
+
+def primary_category(query):
+    words = query.text.split()
+    if query.kind or not query.focus:
+        return None
+    if len(query.focus) == 1 or words[:2] == [query.focus[0], "для"]:
+        return PRIMARY_CATEGORIES.get(query.focus[0])
+    return None
 
 
 class SearchEngine:
@@ -77,13 +99,14 @@ class SearchEngine:
     def eligible(self, query):
         clauses = ["available"]
         args = []
-        kinds = {
-            "server_part": ("server_part", "server_power"),
-        }.get(query.kind, (query.kind,))
         if query.kind:
+            kinds = KIND_GROUPS.get(query.kind, (query.kind,))
             placeholders = ",".join("?" for _ in kinds)
             clauses.append(f"kind IN ({placeholders})")
             args.extend(kinds)
+        if category := primary_category(query):
+            clauses.append(CATEGORY_MATCH)
+            args.extend((category, "% / " + category))
         if query.vendor:
             clauses.append("vendor_path = ?")
             args.append("/" + query.vendor)
@@ -133,17 +156,17 @@ class SearchEngine:
         }
 
     def is_direct(self, card, query, lexical, similarity):
-        if query.kind and not query.focus:
+        if not query.focus and query.kind:
             return True
-        if lexical:
-            content = normalize(passage(card)).split()
-            if matches_terms(content, query.focus):
-                return True
-        # Мягкое совпадение требует смыслового запроса и измеренной близости.
-        # Порог стартовый, до калибровки на независимой разметке.
+        if not lexical:
+            return False
+        content = normalize(passage(card)).split()
+        if matches_terms(content, query.focus):
+            return True
+        # Смысловая близость сама по себе не подтверждает совпадение с требованиями.
         return (
             similarity >= 0.84 and len(query.focus) >= 3
-            and any(word in self.vocabulary for word in query.focus)
+            and sum(matches_terms(content, (word,)) for word in set(query.focus)) >= 2
         )
 
     def rank(self, query, lexical, semantic, cards):
@@ -155,11 +178,14 @@ class SearchEngine:
             i for i in fused if query.focus
             and matches_terms(normalize(cards[i]["title"]).split(), query.focus)
         }
-        result = sorted(fused, key=lambda i: (i in titles, fused[i]), reverse=True)
+        primary = set()
+        if len(query.focus) == 1 and query.focus[0] in PRIMARY_PRODUCTS:
+            primary = {i for i in titles if normalize(cards[i]["title"]).split()[0] == query.focus[0]}
+        result = sorted(fused, key=lambda i: (i in primary, i in titles, fused[i]), reverse=True)
         if self.reranker and result:
             top, rest = result[:RERANK_LIMIT], result[RERANK_LIMIT:]
             logits = self.reranker.score(query.text, [passage(cards[i]) for i in top])
-            scored = sorted(zip(top, logits), key=lambda row: (row[0] in titles, row[1]), reverse=True)
+            scored = sorted(zip(top, logits), key=lambda row: (row[0] in primary, row[0] in titles, row[1]), reverse=True)
             result = [i for i, _ in scored] + rest
         return result
 
@@ -204,16 +230,18 @@ class SearchEngine:
         return products
 
     def alternatives(self, query, direct, excluded):
-        if query.kind and query.kind != "server_os":
-            scope, value = "kind", query.kind
+        if category := primary_category(query):
+            condition, args = CATEGORY_MATCH, (category, "% / " + category)
+        elif query.kind and query.kind != "server_os":
+            condition, args = "kind = ?", (query.kind,)
         elif direct and direct[0]["kind"] in {"online_meetings", "remote_access", "server_power"}:
-            scope, value = "kind", direct[0]["kind"]
+            condition, args = "kind = ?", (direct[0]["kind"],)
         elif direct:
-            scope, value = "category_id", direct[0]["category_id"]
+            condition, args = "category_id = ?", (direct[0]["category_id"],)
         else:
             return
         rows = self.db.execute(
-            f"SELECT * FROM cards WHERE available AND {scope} = ? ORDER BY id", (value,)
+            f"SELECT * FROM cards WHERE available AND {condition} ORDER BY id", args
         )
         for row in rows:
             if row["id"] not in excluded:
@@ -239,7 +267,7 @@ class SearchEngine:
         cards = self.load_cards(dict.fromkeys([*lexical, *semantic, *([exact["card_id"]] if exact else [])]))
         ranked = self.rank(query, lexical, semantic, cards)
         named = {
-            i for i in lexical if query.focus and not query.kind
+            i for i in lexical if query.focus and query.kind in {None, "os"}
             and matches_terms(normalize(cards[i]["title"]).split(), query.focus)
         }
         direct = [
@@ -249,10 +277,15 @@ class SearchEngine:
         ]
         if exact:
             direct.insert(0, cards[exact["card_id"]])
-        return self.search_page(raw, query, direct, exact, eligible, offset, limit)
+        # E5 возвращает ближайшие векторы даже для бессмысленного ввода.
+        # Текстовые кандидаты и достаточно близкие векторы остаются альтернативами.
+        fallback = [] if direct else [
+            cards[i] for i in ranked if i in lexical or semantic.get(i, 0.0) >= SIMILARITY_FALLBACK
+        ]
+        return self.search_page(raw, query, direct, exact, eligible, fallback, offset, limit)
 
-    def search_page(self, raw, query, direct, exact, eligible, offset, limit):
-        cursor = self.search_stream(query, direct, exact, eligible)
+    def search_page(self, raw, query, direct, exact, eligible, fallback, offset, limit):
+        cursor = self.search_stream(query, direct, exact, eligible, fallback)
         page = list(islice(cursor, offset, offset + limit + 1))
         return {
             "query": raw, "normalized_query": query.text, "intent": query.kind,
@@ -262,7 +295,7 @@ class SearchEngine:
             "results": [self.search_result(*result, query) for result in page[:limit]],
         }
 
-    def search_stream(self, query, direct, exact, eligible):
+    def search_stream(self, query, direct, exact, eligible, fallback):
         excluded = set()
         for card in direct:
             excluded.add(card["id"])
@@ -273,6 +306,10 @@ class SearchEngine:
                 card = self.load_cards([card_id])[card_id]
                 excluded.add(card_id)
                 yield card, "direct", None
+        for card in fallback:
+            if card["id"] not in excluded:
+                excluded.add(card["id"])
+                yield card, "alternative", None
         for card in self.alternatives(query, direct, excluded):
             excluded.add(card["id"])
             yield card, "alternative", None
@@ -309,8 +346,12 @@ class SearchEngine:
         kind = query.kind
         if kind is None and len(text) >= 3 and "сервер".startswith(text):
             kind = "server"
-        kinds = ("server_part", "server_power") if kind == "server_part" else (kind,) if kind else ()
+        kinds = KIND_GROUPS.get(kind, (kind,)) if kind else ()
         condition = " AND cards.kind IN (" + ",".join("?" for _ in kinds) + ")" if kinds else ""
+        args = kinds
+        if category := primary_category(query):
+            condition += " AND " + CATEGORY_MATCH
+            args += (category, "% / " + category)
         aliases = [value for phrase, value in ALIASES.items()
                    if len(text) >= 4 and phrase.startswith(text)]
         ids = {}
@@ -323,11 +364,13 @@ class SearchEngine:
                 "SELECT catalog_fts.rowid FROM catalog_fts JOIN cards ON cards.id=catalog_fts.rowid "
                 "WHERE catalog_fts MATCH ?" + condition +
                 " ORDER BY bm25(catalog_fts, 12, 5, 1.5, 0.1), catalog_fts.rowid LIMIT ?",
-                (expression, *kinds, limit),
+                (expression, *args, limit),
             )
             ids.update((row[0], None) for row in rows)
             if len(ids) >= limit:
                 break
+        if query.kind and not query.focus and len(ids) < limit:
+            ids.update((card_id, None) for card_id in sorted(self.eligible(query) or ()))
         return [self.serialize(card, "direct")
                 for card in self.load_cards(islice(ids, limit)).values()]
 

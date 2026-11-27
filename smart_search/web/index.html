@@ -90,28 +90,29 @@
 
   <dialog class="catalog-chat" id="catalog-chat" aria-labelledby="chat-title">
     <header class="chat-header">
-      <img class="beaver-face" src="/assets/beaver/face.png" alt="" width="35" height="35">
+      <img class="beaver-face" src="/assets/beaver/face.png" alt="" width="40" height="40">
       <div class="chat-title-block">
         <h2 id="chat-title">БобрБот</h2>
         <p>Помощник по товарам</p>
       </div>
       <button type="button" id="beaver-voice" class="chat-control" aria-pressed="false" title="Озвучивать ответы" aria-label="Озвучивать ответы" hidden>♪</button>
-      <button type="button" id="beaver-theme" class="chat-control" aria-pressed="false" title="Тёмная тема" aria-label="Тёмная тема">◐</button>
       <button type="button" id="beaver-toggle" class="chat-control" aria-pressed="true" title="Показать аватара" aria-label="Показать аватара">▣</button>
       <button type="button" id="chat-close" aria-label="Закрыть чат" class="chat-close">×</button>
     </header>
     <div class="chat-layout">
-      <div class="beaver-stage" id="beaver-stage" aria-hidden="true">
-        <video id="beaver-video" poster="/assets/beaver/face.png" muted playsinline preload="none"></video>
-      </div>
-      <div class="chat-thread">
+      <div class="chat-grid" id="chat-grid">
+        <div class="beaver-stage" id="beaver-stage" aria-hidden="true">
+          <img src="/assets/beaver/portrait.webp" alt="" width="360" height="640">
+        </div>
         <div class="chat-context" id="chat-context" hidden>
           <span id="chat-context-label"></span>
           <button type="button" id="chat-clear-product" aria-label="Убрать выбранный товар">×</button>
         </div>
         <div class="chat-scroll" id="chat-scroll">
           <div class="chat-log" id="chat-log" role="log" aria-label="Сообщения чата">
-            <p class="chat-message assistant">Здравствуйте! Я БобрБот. Помогу подобрать товар, сравнить варианты или узнать характеристики.</p>
+            <div class="chat-welcome" id="chat-welcome">
+              <p class="chat-message assistant">Здравствуйте! Помогу подобрать товар, сравнить модели или узнать характеристики.</p>
+            </div>
           </div>
           <p class="chat-progress" id="chat-progress" role="status" hidden></p>
         </div>
