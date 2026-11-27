@@ -1,0 +1,9 @@
+/data/raw/
+/data/index/
+/data/models/
+/outputs/
+.DS_Store
+.env
+.env.*
+__pycache__/
+.venv/
