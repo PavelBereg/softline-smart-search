@@ -128,7 +128,11 @@ python3 -m venv .venv
 .venv/bin/python -m smart_search cluster
 ```
 
+При сборке из Git скачайте XML из [материалов организаторов](https://drive.google.com/drive/folders/1KPh2iP3na1fdNlsYYErohSRvR7GD_Eua?usp=drive_link) и передайте его путь в `python -m smart_search index --feed /path/to/feed.xml`. Каталог, выборка запросов, индексы и веса хранятся локально. После сборки выполните `ollama pull qwen3.5:4b` и запустите витрину командой `.venv/bin/python -m smart_search serve --port 8787`. Проверочный запрос — `сервер 2U до 2 млн`. В снимке от 25 ноября он возвращает четыре стоечных сервера высотой 2U стоимостью до 2 млн ₽.
+
 Рабочий режим `hybrid` использует BM25, компактную модель multilingual-e5-small и точный поиск по нормированным векторам NumPy с объединением по RRF. Модель ONNX и индекс работают локально. Запуск с `--mode bm25` требует только индекса каталога. `--mode rerank` дополнительно запускает Cross-Encoder mMARCO MiniLM для первых 20 кандидатов. Компактные модели выбраны для первого CPU-прототипа. [Multilingual E5 Small](https://huggingface.co/intfloat/multilingual-e5-small) · [mMARCO MiniLM](https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1) · [RRF](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion)
+
+Сторонние лицензии моделей и среды исполнения: multilingual-e5-small и Ollama — MIT, Qwen3.5-4B/9B и mMARCO MiniLM — Apache-2.0, SQLite — public domain. [Ollama](https://github.com/ollama/ollama/blob/main/LICENSE) · [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) · [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) · [SQLite](https://sqlite.org/copyright.html)
 
 Для сравнения на десяти примерах из комплекта организаторов нужен `openpyxl`.
 
