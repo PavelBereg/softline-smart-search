@@ -1,6 +1,6 @@
 # Архитектура умного поиска Softline
 
-[Рабочий стенд](https://pavelbereg.github.io/softline-smart-search/stand/) · [Демо на данных задачи](https://pavelbereg.github.io/softline-smart-search/demo.mp4?take=2) · [Запуск и интеграция](../README.md#витрина-и-интеграция)
+[Рабочий стенд](https://pavelbereg.github.io/softline-smart-search/stand/) · [Демо на данных задачи](https://pavelbereg.github.io/softline-smart-search/demo.mp4?take=3) · [Запуск и интеграция](../README.md#витрина-и-интеграция)
 
 ## Подготовка каталога
 
