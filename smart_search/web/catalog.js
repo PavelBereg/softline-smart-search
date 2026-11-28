@@ -104,14 +104,10 @@
     const product = data.product;
     $("product-title").textContent = productName(product);
     const summary = create("div", "detail-summary");
-    const pictureBox = create("div", "detail-picture", product.vendor);
-    const image = verifiedUrl(product.image_url, "img.softline.com");
-    if (image) {
-      const picture = create("img");
-      picture.alt = "";
-      picture.addEventListener("load", () => pictureBox.replaceChildren(picture), { once: true });
-      picture.src = image;
-    }
+    const pictureBox = create("div", "detail-picture");
+    const placeholder = create("span", "", product.vendor);
+    pictureBox.append(placeholder);
+    void showProductImage(pictureBox, product, placeholder);
     const facts = create("div", "detail-facts");
     facts.append(create("p", "detail-meta", product.display_category || product.vendor));
     const prices = create("p", "detail-price", product.price == null ? "Цена не указана" : formatPrice(product.price, product.currency));

@@ -4,11 +4,13 @@ import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from subprocess import SubprocessError
+from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
 
 from .assistant import CatalogAssistant
 from .engine import SearchEngine
+from .images import fetch_thumbnail
 from .relations import related_products
 
 WEB = Path(__file__).with_name("web")
@@ -30,7 +32,7 @@ VIDEO_ASSETS = {
     for state in ("greeting", "idle", "talking", "goodbye")
 }
 PAGE_POLICY = (
-    "default-src 'self'; img-src 'self' https://img.softline.com; "
+    "default-src 'self'; img-src 'self' blob: https://img.softline.com; "
     "object-src 'none'; base-uri 'none'; form-action 'self'"
 )
 
@@ -38,6 +40,7 @@ PAGE_POLICY = (
 def serve(database, mode, port, *, host="127.0.0.1"):
     engine = SearchEngine(database, mode=mode, threaded=True)
     catalog_lock = Lock()
+    image_slots = BoundedSemaphore(8)
     assistant = CatalogAssistant(engine, catalog_lock)
 
     class Handler(BaseHTTPRequestHandler):
@@ -62,6 +65,8 @@ def serve(database, mode, port, *, host="127.0.0.1"):
                 self.write_json(200, {"mode": engine.mode, "snapshot": engine.snapshot})
             elif route.path in {"/search", "/suggest", "/offers", "/product"}:
                 self.catalog_request(route)
+            elif route.path == "/image":
+                self.catalog_image(parse_qs(route.query).get("sku", [""])[0])
             else:
                 self.write_json(404, {"error": "Маршрут не найден."})
 
@@ -88,6 +93,29 @@ def serve(database, mode, port, *, host="127.0.0.1"):
                     self.write_json(404, {"error": "Карточка товара не найдена."})
                 else:
                     self.write_json(200, result)
+
+        def catalog_image(self, sku):
+            with catalog_lock:
+                product = engine.products_for_skus([sku]).get(sku)
+            source = product.get("image_url") if product else None
+            if not source:
+                self.write_json(404, {"error": "Фото товара отсутствует."})
+                return
+            if not image_slots.acquire(timeout=1):
+                self.write_json(503, {"error": "Фото временно недоступно."})
+                return
+            try:
+                thumbnail = fetch_thumbnail(source)
+            except (OSError, SubprocessError, ValueError):
+                self.write_json(502, {"error": "Фото временно недоступно."})
+                return
+            finally:
+                image_slots.release()
+            if thumbnail is None:
+                self.write_json(404, {"error": "Фото товара отсутствует."})
+                return
+            content_type, data = thumbnail
+            self.write_response(200, content_type, data, headers={"Cache-Control": "public, max-age=3600"})
 
         def do_POST(self):
             if urlsplit(self.path).path != "/chat":

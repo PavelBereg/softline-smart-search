@@ -85,6 +85,31 @@ function productName(product) {
   return product.display_title || product.title;
 }
 
+async function showProductImage(media, product, fallback) {
+  if (!verifiedUrl(product.image_url, "img.softline.com")) return;
+
+  const url = new URL("/image", location.origin);
+  url.searchParams.set("sku", product.sku);
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return;
+    const photo = await response.blob();
+    if (!media.isConnected) return;
+    const source = URL.createObjectURL(photo);
+    const image = create("img");
+    image.alt = "";
+    image.decoding = "async";
+    image.addEventListener("load", () => {
+      URL.revokeObjectURL(source);
+      fallback.replaceWith(image);
+    }, { once: true });
+    image.addEventListener("error", () => URL.revokeObjectURL(source), { once: true });
+    image.src = source;
+  } catch {
+    // The product remains usable when a photo cannot be loaded.
+  }
+}
+
 function externalLink(url, label, className) {
   const link = create("a", className, label);
   link.href = url;
@@ -120,21 +145,8 @@ function productCard(product, { searchId, position, relation, onAsk } = {}) {
   const media = detailLink("product-media");
   media.tabIndex = -1;
   const fallback = create("span", "product-placeholder", product.vendor || "Товар каталога");
-  const imageUrl = verifiedUrl(product.image_url, "img.softline.com");
   media.append(fallback);
-  if (imageUrl) {
-    const image = create("img");
-    image.alt = "";
-    image.decoding = "async";
-    image.hidden = true;
-    image.addEventListener("load", () => {
-      fallback.hidden = true;
-      image.hidden = false;
-    }, { once: true });
-    image.addEventListener("error", () => image.remove(), { once: true });
-    image.src = imageUrl;
-    media.append(image);
-  }
+  void showProductImage(media, product, fallback);
   const source = verifiedUrl(relation?.source, "astra.ru");
   const tag = { alternative: "Альтернатива", browse: "Из каталога" }[product.role];
   if (!relation && tag) media.append(create("span", "product-tag " + product.role, tag));
